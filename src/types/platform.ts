@@ -7,7 +7,7 @@ export interface RectNorm {
   h: number; // [0..1]
 }
 
-export type ExclusionKind = "header" | "right_rail" | "caption" | "audio" | "cta" | "home_bar";
+export type ExclusionKind = "header" | "right_rail" | "caption" | "audio" | "cta" | "home_bar" | "ad_overlay";
 
 export interface ExclusionZone {
   id: string;
@@ -28,8 +28,10 @@ export interface PlatformProfile {
   exclusionZones: ExclusionZone[];
   chromeTheme: "dark_translucent" | "light";
   guideColor: string;
-  lastVerifiedDate: string; // ISO YYYY-MM-DD for UI-drift tracking
-  /** false = values are estimates from public guidance, not measured against the live app. */
+  lastVerifiedDate: string; // ISO YYYY-MM-DD: when safeInsetsNorm was last checked against the source
+  /** true = safeInsetsNorm matches the cited official source. UI chrome positions are always estimates. */
   verified: boolean;
+  /** Official page or template the safe insets come from. Required when verified. */
+  source?: { title: string; url: string };
   notes: string;
 }

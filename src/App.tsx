@@ -44,7 +44,8 @@ export default function App() {
   const [fps, setFps] = useState(DEFAULT_FPS);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [showKeys, setShowKeys] = useState(false);
-  const [safeFrac, setSafeFrac] = useState(0);
+  const [safe, setSafe] = useState<{ platform: PlatformId; frac: number } | null>(null);
+  const announcedRef = useRef<PlatformId | null>(null);
   const [announcement, setAnnouncement] = useState("");
   const keysRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -125,11 +126,15 @@ export default function App() {
   }, [showKeys]);
 
   // Announce platform switches with the answer that matters: how much of the frame is safe.
-  const pct = Math.round(safeFrac * 100);
+  // The stage reports the fraction after it has laid out the new platform, so wait for
+  // that report instead of reading the previous platform's value.
+  const pct = Math.round((safe?.frac ?? 0) * 100);
   useEffect(() => {
-    const p = PROFILES[platform];
-    setAnnouncement(`${p.label}. ${pct}% of the frame is safe.${p.verified ? "" : " Estimated profile."}`);
-  }, [platform]);
+    if (!safe || safe.platform === announcedRef.current) return;
+    announcedRef.current = safe.platform;
+    const p = PROFILES[safe.platform];
+    setAnnouncement(`${p.label}. ${Math.round(safe.frac * 100)}% of the frame is safe.${p.verified ? "" : " Unofficial margins."}`);
+  }, [safe]);
 
   const onMediaError = useCallback((kind: Media["kind"]) => {
     setNotice(
@@ -202,7 +207,7 @@ export default function App() {
             notice={notice}
             onDismissNotice={() => setNotice(null)}
             onMediaError={onMediaError}
-            onSafeFraction={setSafeFrac}
+            onSafeFraction={setSafe}
           />
           <Transport
             videoRef={videoRef}

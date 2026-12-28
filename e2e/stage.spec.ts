@@ -71,6 +71,18 @@ test("arrow keys move between platforms and announce the safe share", async ({ p
   await expect(page.locator("[aria-live]")).toContainText(/TikTok\. \d+% of the frame is safe/);
 });
 
+test("announced safe share matches the legend for every platform", async ({ page }) => {
+  await loadTestPattern(page);
+  const live = page.locator("[aria-live]");
+  const legend = page.getByText(/^\d+% of the frame is safe$/);
+  for (const [key, label] of [["2", "TikTok"], ["3", "Shorts"], ["4", "IG Feed"], ["1", "Reels"]]) {
+    await page.keyboard.press(key);
+    await expect(live).toContainText(`${label}.`);
+    const spoken = (await live.textContent())!.match(/(\d+)%/)![1];
+    await expect(legend).toHaveText(`${spoken}% of the frame is safe`);
+  }
+});
+
 test("G toggles guides and announces it", async ({ page }) => {
   await loadTestPattern(page);
   await page.keyboard.press("g");

@@ -72,7 +72,18 @@ export function Inspector({
           })}
         </div>
         <p className="mt-2 text-[12px] leading-snug text-mute">
-          {profile.verified ? "Verified" : "Estimated"} profile, last reviewed {profile.lastVerifiedDate}. {profile.notes}
+          {profile.notes}{" "}
+          {profile.source ? (
+            <>
+              Source:{" "}
+              <a className="underline decoration-line underline-offset-2 hover:text-ink" href={profile.source.url} target="_blank" rel="noopener noreferrer">
+                {profile.source.title}
+              </a>
+              , checked {profile.lastVerifiedDate}.
+            </>
+          ) : (
+            <>Last reviewed {profile.lastVerifiedDate}.</>
+          )}
         </p>
       </Section>
 

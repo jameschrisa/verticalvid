@@ -18,7 +18,7 @@ export const igFeed: PlatformProfile = {
   ],
   chromeTheme: "light",
   guideColor: "#22D3EE",
-  lastVerifiedDate: "2026-12-25",
+  lastVerifiedDate: "2026-12-28",
   verified: false,
-  notes: "Extension profile: 4:5 crop math is exact, chrome layout is not verified.",
+  notes: "Assumption: Meta does not document how a 9:16 video is cropped in the feed. The 4:5 crop is common practice, not official.",
 };

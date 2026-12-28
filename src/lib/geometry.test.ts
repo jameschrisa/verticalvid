@@ -57,6 +57,27 @@ describe("profiles", () => {
     const visibleH = 1 - zones[0].rect.h - zones[1].rect.h; // fraction of 1920
     expect((1080 / (visibleH * 1920))).toBeCloseTo(4 / 5, 5);
   });
+  it.each(PLATFORM_ORDER)("%s cites an https source if verified", (id) => {
+    const p = PROFILES[id];
+    if (p.verified) expect(p.source?.url).toMatch(/^https:\/\//);
+  });
+  // Platforms move their UI. This fails on purpose when a check goes stale,
+  // so someone re-reads the source and bumps lastVerifiedDate.
+  it.each(PLATFORM_ORDER)("%s margins were checked in the last 90 days", (id) => {
+    const age = (Date.now() - Date.parse(PROFILES[id].lastVerifiedDate)) / 86_400_000;
+    expect(age).toBeLessThan(90);
+  });
+  it("official templates convert to the published pixels on 1080x1920", () => {
+    const px = (id: keyof typeof PROFILES) => {
+      const i = PROFILES[id].safeInsetsNorm;
+      return [i.top * 1920, i.right * 1080, i.bottom * 1920, i.left * 1080].map((v) => Math.round(v));
+    };
+    expect(px("reels")).toEqual([269, 65, 672, 65]); // 14% / 6% / 35% / 6%
+    expect(px("tiktok")).toEqual([240, 120, 660, 120]); // 720x1280 template x1.5
+    expect(px("shorts")).toEqual([288, 192, 672, 48]);
+    const col = PROFILES.tiktok.exclusionZones.find((z) => z.kind === "ad_overlay")!.rect;
+    expect([col.x * 1080, col.y * 1920, (1 - col.x) * 1080].map(Math.round)).toEqual([780, 840, 300]);
+  });
   it("shortcuts are unique 1 to 4", () => {
     expect(PLATFORM_ORDER.map((id) => PROFILES[id].shortcut)).toEqual(["1", "2", "3", "4"]);
   });

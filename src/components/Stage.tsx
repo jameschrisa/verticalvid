@@ -71,7 +71,7 @@ export function Stage({
   notice: Notice | null;
   onDismissNotice: () => void;
   onMediaError: (kind: Media["kind"]) => void;
-  onSafeFraction: (f: number) => void;
+  onSafeFraction: (s: { platform: PlatformId; frac: number }) => void;
 }) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const [viewport, setViewport] = useState<Size>({ w: 800, h: 600 });
@@ -110,7 +110,7 @@ export function Stage({
   }, [profile, platform, captionH, bezel]);
 
   useEffect(() => {
-    onSafeFraction(safeFraction(safeRegion(scene.margins, scene.zones)));
+    onSafeFraction({ platform: scene.platform, frac: safeFraction(safeRegion(scene.margins, scene.zones)) });
   }, [scene, onSafeFraction]);
   const guideLayers = useMemo(() => ({ guides: layers.guides, grid: layers.grid, dim: layers.dim }), [layers.guides, layers.grid, layers.dim]);
 

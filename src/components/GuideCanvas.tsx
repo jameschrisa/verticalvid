@@ -30,6 +30,7 @@ export const ZONE_LABEL: Record<ExclusionKind, string> = {
   audio: "Audio",
   cta: "Button",
   home_bar: "System UI",
+  ad_overlay: "Ad overlay",
 };
 
 function hexA(hex: string, a: number) {

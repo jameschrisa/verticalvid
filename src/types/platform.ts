@@ -1,5 +1,8 @@
 export type PlatformId = "reels" | "tiktok" | "shorts" | "ig_feed";
 
+/** What the stage shows: one platform, or the area safe on every platform in ALL_VIEW_PLATFORMS. */
+export type View = PlatformId | "all";
+
 export interface RectNorm {
   x: number; // [0..1]
   y: number; // [0..1]

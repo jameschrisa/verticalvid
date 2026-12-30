@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { FolderOpen, Keyboard } from "lucide-react";
-import type { PlatformId } from "./types/platform";
+import { Download, FolderOpen, Keyboard } from "lucide-react";
+import type { PlatformId, View } from "./types/platform";
 import { PLATFORM_ORDER, PROFILES } from "./profiles";
 import { Stage, type DeviceFrame, type Framing, type Layers, type Media, type Notice } from "./components/Stage";
 import { Transport } from "./components/Transport";
 import { Inspector } from "./components/Inspector";
 import type { Metadata } from "./components/chrome/shared";
-import { DEFAULT_FPS, stepFrame } from "./lib/timecode";
+import { DEFAULT_FPS, formatTimecode, stepFrame } from "./lib/timecode";
+import { canvasToPng, exportFileName } from "./lib/exportFrame";
 import type { Size, Zoom } from "./lib/geometry";
 
 const DEFAULT_META: Metadata = {
@@ -35,6 +36,15 @@ function ownsKey(t: EventTarget | null, key: string) {
 
 export default function App() {
   const [platform, setPlatform] = useState<PlatformId>("reels");
+  const [allView, setAllView] = useState(false);
+  const view: View = allView ? "all" : platform;
+  const selectView = useCallback((v: View) => {
+    if (v === "all") setAllView(true);
+    else {
+      setPlatform(v);
+      setAllView(false);
+    }
+  }, []);
   const [layers, setLayers] = useState<Layers>({ chrome: true, guides: true, grid: true, dim: false });
   const [device, setDevice] = useState<DeviceFrame>("edge");
   const [framing, setFraming] = useState<Framing>("fill");
@@ -44,8 +54,11 @@ export default function App() {
   const [fps, setFps] = useState(DEFAULT_FPS);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [showKeys, setShowKeys] = useState(false);
-  const [safe, setSafe] = useState<{ platform: PlatformId; frac: number } | null>(null);
-  const announcedRef = useRef<PlatformId | null>(null);
+  const [safe, setSafe] = useState<{ view: View; frac: number } | null>(null);
+  const announcedRef = useRef<View | null>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const renderRef = useRef<(() => Promise<HTMLCanvasElement>) | null>(null);
+  const [exporting, setExporting] = useState(false);
   const [announcement, setAnnouncement] = useState("");
   const keysRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -76,6 +89,27 @@ export default function App() {
     [loadMedia],
   );
 
+  const exportPng = useCallback(async () => {
+    if (!media || !renderRef.current || exporting) return;
+    setExporting(true);
+    try {
+      const v = videoRef.current;
+      const tc = media.kind === "video" && v ? formatTimecode(v.currentTime, fps).replace(/:/g, "-") : "still";
+      const blob = await canvasToPng(await renderRef.current());
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = exportFileName(media.name, view, tc);
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setAnnouncement(`Exported ${a.download}`);
+    } catch (err) {
+      setNotice({ message: "Export failed.", detail: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setExporting(false);
+    }
+  }, [media, fps, view, exporting]);
+
   const toggleLayer = useCallback((k: keyof Layers) => setLayers((l) => ({ ...l, [k]: !l[k] })), []);
 
   useEffect(() => {
@@ -84,7 +118,11 @@ export default function App() {
       const v = videoRef.current;
       const idx = ["1", "2", "3", "4"].indexOf(e.key);
       if (idx >= 0) {
-        setPlatform(PLATFORM_ORDER[idx]);
+        selectView(PLATFORM_ORDER[idx]);
+      } else if (e.key === "5") {
+        selectView("all");
+      } else if (e.key === "e" || e.key === "E") {
+        void exportPng();
       } else if (e.key === "g" || e.key === "G") {
         setLayers((l) => {
           const next = !(l.guides || l.grid);
@@ -114,7 +152,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [fps]);
+  }, [fps, selectView, exportPng]);
 
   useEffect(() => {
     if (!showKeys) return;
@@ -130,10 +168,15 @@ export default function App() {
   // that report instead of reading the previous platform's value.
   const pct = Math.round((safe?.frac ?? 0) * 100);
   useEffect(() => {
-    if (!safe || safe.platform === announcedRef.current) return;
-    announcedRef.current = safe.platform;
-    const p = PROFILES[safe.platform];
-    setAnnouncement(`${p.label}. ${Math.round(safe.frac * 100)}% of the frame is safe.${p.verified ? "" : " Unofficial margins."}`);
+    if (!safe || safe.view === announcedRef.current) return;
+    announcedRef.current = safe.view;
+    const pctNow = Math.round(safe.frac * 100);
+    if (safe.view === "all") {
+      setAnnouncement(`All platforms. ${pctNow}% of the frame is safe on Reels, TikTok and Shorts.`);
+      return;
+    }
+    const p = PROFILES[safe.view];
+    setAnnouncement(`${p.label}. ${pctNow}% of the frame is safe.${p.verified ? "" : " Unofficial margins."}`);
   }, [safe]);
 
   const onMediaError = useCallback((kind: Media["kind"]) => {
@@ -169,6 +212,15 @@ export default function App() {
           <button className="btn-ghost" onClick={() => fileRef.current?.click()}>
             <FolderOpen size={14} /> Open
           </button>
+          <button
+            className="btn-ghost disabled:opacity-40"
+            onClick={() => void exportPng()}
+            disabled={!media || exporting}
+            title="Save the current frame with the visible layers as a 1080x1920 PNG (E)"
+            aria-keyshortcuts="E"
+          >
+            <Download size={14} /> {exporting ? "Exporting" : "Export PNG"}
+          </button>
           <div className="relative" ref={keysRef}>
             <button className="icon-btn" aria-label="Keyboard shortcuts" aria-expanded={showKeys} onClick={() => setShowKeys((s) => !s)}>
               <Keyboard size={17} />
@@ -192,6 +244,9 @@ export default function App() {
       <div className="flex min-h-0 flex-1">
         <main className="flex min-w-0 flex-1 flex-col">
           <Stage
+            view={view}
+            stageRef={stageRef}
+            renderRef={renderRef}
             platform={platform}
             layers={layers}
             device={device}
@@ -220,8 +275,8 @@ export default function App() {
           />
         </main>
         <Inspector
-          platform={platform}
-          onPlatform={setPlatform}
+          view={view}
+          onView={selectView}
           layers={layers}
           onLayer={toggleLayer}
           device={device}
@@ -241,6 +296,8 @@ export default function App() {
 function ShortcutSheet() {
   const rows: [string, string][] = [
     ["1 to 4", "Reels, TikTok, Shorts, IG Feed"],
+    ["5", "All: safe on Reels, TikTok and Shorts"],
+    ["E", "Export the current frame as PNG"],
     ["G", "Toggle guides and grid"],
     ["O", "Toggle UI chrome"],
     ["Space", "Play / pause"],

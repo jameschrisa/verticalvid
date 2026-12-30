@@ -65,6 +65,15 @@ export function effectiveSafeRect(profile: PlatformProfile, zones: ExclusionZone
   return insetsToRect(insets);
 }
 
+/** Overlap of several rects; zero-size at the first rect's origin when they don't overlap. */
+export function intersectRects(rects: RectNorm[]): RectNorm {
+  const x1 = Math.max(...rects.map((r) => r.x));
+  const y1 = Math.max(...rects.map((r) => r.y));
+  const x2 = Math.min(...rects.map((r) => r.x + r.w));
+  const y2 = Math.min(...rects.map((r) => r.y + r.h));
+  return { x: x1, y: y1, w: Math.max(0, x2 - x1), h: Math.max(0, y2 - y1) };
+}
+
 export function rectToDesign(r: RectNorm) {
   return { left: r.x * DESIGN_W, top: r.y * DESIGN_H, width: r.w * DESIGN_W, height: r.h * DESIGN_H };
 }

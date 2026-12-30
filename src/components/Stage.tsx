@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { CircleAlert, FileVideo, Upload, X } from "lucide-react";
-import type { ExclusionZone, PlatformId } from "../types/platform";
-import { PROFILES } from "../profiles";
-import { BEZEL_PAD, DESIGN_H, DESIGN_W, computeStageSize, effectiveSafeRect, resolveZones, safeFraction, safeRegion, type Size, type Zoom } from "../lib/geometry";
+import type { PlatformId, View } from "../types/platform";
+import { BEZEL_PAD, DESIGN_W, computeStageSize, safeFraction, safeRegion, type Size, type Zoom } from "../lib/geometry";
+import { STATUS_INSET, buildScene, type CaptionHeights } from "../lib/scene";
+import { renderFrame } from "../lib/exportFrame";
 import { ChromeLayers } from "./ChromeLayers";
 import { GuideCanvas, type GuideScene } from "./GuideCanvas";
 import type { Metadata } from "./chrome/shared";
@@ -29,16 +30,8 @@ export interface Notice {
   detail?: string;
 }
 
-/** Design px the status bar pushes platform headers down in bezel mode. */
-const STATUS_INSET = 24;
-
-// Device overlays that exist only in bezel mode.
-const DEVICE_ZONES: ExclusionZone[] = [
-  { id: "device-status", kind: "home_bar", rect: { x: 0, y: 0, w: 1, h: 0.05 } },
-  { id: "device-home", kind: "home_bar", rect: { x: 0.3, y: 0.975, w: 0.4, h: 0.025 } },
-];
-
 export function Stage({
+  view,
   platform,
   layers,
   device,
@@ -55,7 +48,11 @@ export function Stage({
   onDismissNotice,
   onMediaError,
   onSafeFraction,
+  stageRef,
+  renderRef,
 }: {
+  view: View;
+  /** Platform whose chrome is drawn; in the All view the chrome is hidden. */
   platform: PlatformId;
   layers: Layers;
   device: DeviceFrame;
@@ -71,13 +68,16 @@ export function Stage({
   notice: Notice | null;
   onDismissNotice: () => void;
   onMediaError: (kind: Media["kind"]) => void;
-  onSafeFraction: (s: { platform: PlatformId; frac: number }) => void;
+  onSafeFraction: (s: { view: View; frac: number }) => void;
+  stageRef: RefObject<HTMLDivElement | null>;
+  /** Filled by the stage: renders the current frame with the visible layers at 1080x1920. */
+  renderRef: RefObject<(() => Promise<HTMLCanvasElement>) | null>;
 }) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const [viewport, setViewport] = useState<Size>({ w: 800, h: 600 });
   const [playing, setPlaying] = useState(false);
   const [dragOver, setDragOver] = useState(false);
-  const [captionH, setCaptionH] = useState<Partial<Record<PlatformId, number>>>({});
+  const [captionH, setCaptionH] = useState<CaptionHeights>({});
 
   useLayoutEffect(() => {
     const el = viewportRef.current;
@@ -95,23 +95,28 @@ export function Stage({
     setCaptionH((prev) => (Math.abs((prev[id] ?? -1) - h) < 0.5 ? prev : { ...prev, [id]: h }));
   }, []);
 
-  const profile = PROFILES[platform];
-  const scene: GuideScene = useMemo(() => {
-    // In bezel mode the header chrome sits below the status bar, so its zone grows by the same amount.
-    const zones = resolveZones(profile, captionH[platform]).map((z) =>
-      bezel && z.kind === "header" && z.rect.y === 0 ? { ...z, rect: { ...z.rect, h: z.rect.h + STATUS_INSET / DESIGN_H } } : z,
-    );
-    return {
-      platform,
-      zones: bezel ? [...zones, ...DEVICE_ZONES] : zones,
-      margins: effectiveSafeRect(profile, zones),
-      color: profile.guideColor,
-    };
-  }, [profile, platform, captionH, bezel]);
+  const scene: GuideScene = useMemo(() => buildScene(view, captionH, bezel), [view, captionH, bezel]);
 
   useEffect(() => {
-    onSafeFraction({ platform: scene.platform, frac: safeFraction(safeRegion(scene.margins, scene.zones)) });
+    onSafeFraction({ view: scene.view, frac: safeFraction(safeRegion(scene.margins, scene.zones)) });
   }, [scene, onSafeFraction]);
+  const chromeShown = layers.chrome && view !== "all";
+  useEffect(() => {
+    renderRef.current = async () => {
+      const root = stageRef.current;
+      const el = media?.kind === "video" ? videoRef.current : root?.querySelector("img");
+      if (!root || !el) throw new Error("Load a video or image first.");
+      const chromeLayers = root.querySelectorAll<HTMLElement>(`[data-chrome-layer="${platform}"]`);
+      return renderFrame({
+        media: el,
+        framing,
+        scene,
+        layers: guideLayers,
+        chrome: chromeShown ? (chromeLayers[chromeLayers.length - 1] ?? null) : null,
+        stageW: stage.w,
+      });
+    };
+  });
   const guideLayers = useMemo(() => ({ guides: layers.guides, grid: layers.grid, dim: layers.dim }), [layers.guides, layers.grid, layers.dim]);
 
   useEffect(() => {
@@ -161,6 +166,7 @@ export function Stage({
             className="relative overflow-hidden bg-[#050607]"
             style={{ width: stage.w, height: stage.h, borderRadius: bezel ? stage.w * 0.12 : 4 }}
             data-testid="stage"
+            ref={stageRef}
           >
             {media?.kind === "video" && (
               <video
@@ -192,7 +198,7 @@ export function Stage({
               platform={platform}
               meta={meta}
               playing={playing}
-              show={layers.chrome}
+              show={chromeShown}
               scale={stage.w / DESIGN_W}
               statusInset={bezel ? STATUS_INSET : 0}
               onCaptionMeasure={onCaptionMeasure}

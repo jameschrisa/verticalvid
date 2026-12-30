@@ -1,15 +1,20 @@
 import { useRef, type ReactNode } from "react";
 import { Eye, Grid3x3, Minus, Plus, RotateCcw, ScanLine, SquareDashed } from "lucide-react";
-import type { PlatformId } from "../types/platform";
-import { PLATFORM_ORDER, PROFILES } from "../profiles";
+import type { View } from "../types/platform";
+import { ALL_VIEW_PLATFORMS, PLATFORM_ORDER, PROFILES } from "../profiles";
+import { ALL_VIEW_COLOR } from "../lib/scene";
+
+const VIEWS: View[] = [...PLATFORM_ORDER, "all"];
+const viewLabel = (v: View) => (v === "all" ? "All platforms" : PROFILES[v].label);
+const viewKey = (v: View) => (v === "all" ? "5" : PROFILES[v].shortcut);
 import type { DeviceFrame, Framing, Layers } from "./Stage";
 import type { Metadata } from "./chrome/shared";
 
 const CAPTION_MAX = 220;
 
 export function Inspector({
-  platform,
-  onPlatform,
+  view,
+  onView,
   layers,
   onLayer,
   device,
@@ -21,8 +26,8 @@ export function Inspector({
   onResetMeta,
   safePct,
 }: {
-  platform: PlatformId;
-  onPlatform: (p: PlatformId) => void;
+  view: View;
+  onView: (v: View) => void;
   layers: Layers;
   onLayer: (k: keyof Layers) => void;
   device: DeviceFrame;
@@ -34,23 +39,23 @@ export function Inspector({
   onResetMeta: () => void;
   safePct: number;
 }) {
-  const profile = PROFILES[platform];
+  const profile = view === "all" ? null : PROFILES[view];
+  const color = profile?.guideColor ?? ALL_VIEW_COLOR;
   const radios = useRef<(HTMLButtonElement | null)[]>([]);
   const onRadioKey = (e: React.KeyboardEvent, i: number) => {
     const d = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
     if (!d) return;
     e.preventDefault();
-    const n = (i + d + PLATFORM_ORDER.length) % PLATFORM_ORDER.length;
-    onPlatform(PLATFORM_ORDER[n]);
+    const n = (i + d + VIEWS.length) % VIEWS.length;
+    onView(VIEWS[n]);
     radios.current[n]?.focus();
   };
   return (
     <aside className="flex w-[min(380px,34vw)] min-w-[300px] shrink-0 flex-col overflow-y-auto border-l border-line bg-panel">
       <Section title="Platform">
         <div className="grid grid-cols-4 gap-1 rounded-lg bg-black/30 p-1" role="radiogroup" aria-label="Platform">
-          {PLATFORM_ORDER.map((id, i) => {
-            const p = PROFILES[id];
-            const on = id === platform;
+          {VIEWS.map((id, i) => {
+            const on = id === view;
             return (
               <button
                 key={id}
@@ -60,31 +65,39 @@ export function Inspector({
                 role="radio"
                 aria-checked={on}
                 tabIndex={on ? 0 : -1}
-                aria-keyshortcuts={p.shortcut}
+                aria-keyshortcuts={viewKey(id)}
                 onKeyDown={(e) => onRadioKey(e, i)}
-                onClick={() => onPlatform(id)}
-                className={`relative rounded-md px-1 py-1.5 text-[12.5px] font-medium transition-colors ${on ? "bg-accent text-[#04131a]" : "text-mute hover:bg-white/5 hover:text-ink"}`}
+                onClick={() => onView(id)}
+                className={`relative whitespace-nowrap rounded-md px-1 py-1.5 ${id === "all" ? "col-span-4" : ""} text-[12.5px] font-medium transition-colors ${on ? "bg-accent text-[#04131a]" : "text-mute hover:bg-white/5 hover:text-ink"}`}
               >
-                {p.label}
-                <kbd aria-hidden="true" className={`absolute right-1 top-0.5 text-[10px] ${on ? "text-[#04131a]/80" : "text-mute"}`}>{p.shortcut}</kbd>
+                {viewLabel(id)}
+                <kbd aria-hidden="true" className={`absolute right-1 top-0.5 text-[10px] ${on ? "text-[#04131a]/80" : "text-mute"}`}>{viewKey(id)}</kbd>
               </button>
             );
           })}
         </div>
         <p className="mt-2 text-[12px] leading-snug text-mute">
-          {profile.notes}{" "}
-          {profile.source ? (
+          {!profile ? (
             <>
-              Source:{" "}
-              <a className="underline decoration-line underline-offset-2 hover:text-ink" href={profile.source.url} target="_blank" rel="noopener noreferrer">
-                {profile.source.title}
-              </a>
-              , checked {profile.lastVerifiedDate}.
+              Safe on {ALL_VIEW_PLATFORMS.map((id) => PROFILES[id].label).join(", ").replace(/, ([^,]*)$/, " and $1")} at once: inside every platform's
+              margins and clear of every platform's UI. IG Feed is left out because Meta doesn't document its crop. Platform UI is hidden in this view.
             </>
           ) : (
-            <>Last reviewed {profile.lastVerifiedDate}.</>
-          )}
-        </p>
+            <>
+              {profile.notes}{" "}
+              {profile.source ? (
+                <>
+                  Source:{" "}
+                  <a className="underline decoration-line underline-offset-2 hover:text-ink" href={profile.source.url} target="_blank" rel="noopener noreferrer">
+                    {profile.source.title}
+                  </a>
+                  , checked {profile.lastVerifiedDate}.
+                </>
+              ) : (
+                <>Last reviewed {profile.lastVerifiedDate}.</>
+              )}
+            </>
+          )}        </p>
       </Section>
 
       <Section title="Display layers">
@@ -92,7 +105,7 @@ export function Inspector({
         <Toggle icon={<SquareDashed size={15} />} label="Safe-zone guides" hint="G" on={layers.guides} onChange={() => onLayer("guides")} />
         <Toggle icon={<Grid3x3 size={15} />} label="Grid lines" sub="Thirds, centre, 5% margin" hint="G" on={layers.grid} onChange={() => onLayer("grid")} />
         <Toggle icon={<ScanLine size={15} />} label="Dim unsafe area" on={layers.dim} onChange={() => onLayer("dim")} />
-        <Legend color={profile.guideColor} safePct={safePct} />
+        <Legend color={color} safePct={safePct} all={view === "all"} />
       </Section>
 
       <Section title="Frame">
@@ -227,19 +240,19 @@ function Segmented<T extends string>({ label, value, onChange, options }: { labe
   );
 }
 
-function Legend({ color, safePct }: { color: string; safePct: number }) {
+function Legend({ color, safePct, all }: { color: string; safePct: number; all: boolean }) {
   return (
     <div className="mt-3 rounded-lg border border-line bg-black/20 px-3 py-2.5 text-[12px] leading-snug text-mute">
       <p className="mb-2 text-ink">
-        <span className="tabular-nums font-semibold">{safePct}%</span> of the frame is safe
+        <span className="tabular-nums font-semibold">{safePct}%</span> of the frame is safe{all ? " on every platform" : ""}
       </p>
       <p className="flex items-center gap-2.5">
         <svg width="22" height="12" aria-hidden="true" className="shrink-0">
           <rect x="1" y="1" width="20" height="10" fill="none" stroke={color} strokeWidth="1.5" strokeDasharray="4 3" />
         </svg>
-        Safe: inside platform margins and clear of UI
+        {all ? "Safe on Reels, TikTok and Shorts" : "Safe: inside platform margins and clear of UI"}
       </p>
-      <p className="mt-1.5 flex items-center gap-2.5">
+      <p className={`mt-1.5 flex items-center gap-2.5 ${all ? "hidden" : ""}`}>
         <svg width="22" height="12" aria-hidden="true" className="shrink-0">
           <rect x="0.5" y="0.5" width="21" height="11" fill="rgba(5,7,10,0.6)" stroke={color} strokeOpacity="0.55" />
         </svg>

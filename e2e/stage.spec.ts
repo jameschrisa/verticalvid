@@ -105,3 +105,71 @@ test("wrong file type and unplayable video show errors", async ({ page }) => {
   await input.setInputFiles({ name: "clip.mp4", mimeType: "video/mp4", buffer: Buffer.from("not a video") });
   await expect(page.getByRole("alert").first()).toContainText("can't play this video");
 });
+
+test("All view combines platforms, hides chrome and announces the shared safe share", async ({ page }) => {
+  await loadTestPattern(page);
+  const single: number[] = [];
+  for (const key of ["1", "2", "3"]) {
+    await page.keyboard.press(key);
+    await page.waitForTimeout(50);
+    single.push(Number((await page.getByText(/^\d+% of the frame is safe$/).textContent())!.match(/\d+/)![0]));
+  }
+  await page.keyboard.press("5");
+  await expect(page.getByRole("radio", { name: /All platforms/ })).toHaveAttribute("aria-checked", "true");
+  await expect(page.locator("[aria-live]")).toContainText("All platforms.");
+  const all = Number((await page.getByText(/% of the frame is safe on every platform$/).textContent())!.match(/\d+/)![0]);
+  expect(all).toBeGreaterThan(0);
+  expect(all).toBeLessThanOrEqual(Math.min(...single));
+  await expect(page.locator("[data-chrome-layer]").first().locator("..")).toHaveCSS("opacity", "0");
+  await page.keyboard.press("2");
+  await expect(page.getByRole("radio", { name: /TikTok/ })).toHaveAttribute("aria-checked", "true");
+});
+
+async function exportPng(page: Page) {
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export PNG" }).click();
+  const d = await download;
+  const buf = await (await d.createReadStream()).toArray().then((c) => Buffer.concat(c));
+  return { name: d.suggestedFilename(), buf };
+}
+
+test("Export PNG saves a 1080x1920 frame that includes the platform UI", async ({ page }) => {
+  await expect(async () => {
+    await page.goto("/");
+    await expect(page.getByRole("button", { name: "Export PNG" })).toBeDisabled();
+  }).toPass();
+  await loadTestPattern(page);
+  const withChrome = await exportPng(page);
+  expect(withChrome.name).toMatch(/^test-pattern-reels-00-00-00-00\.png$/);
+  // PNG signature, then IHDR width and height.
+  expect(withChrome.buf.subarray(1, 4).toString()).toBe("PNG");
+  expect(withChrome.buf.readUInt32BE(16)).toBe(1080);
+  expect(withChrome.buf.readUInt32BE(20)).toBe(1920);
+
+  await page.keyboard.press("o");
+  const noChrome = await exportPng(page);
+  expect(noChrome.buf.equals(withChrome.buf)).toBe(false);
+
+  // Decode both in the page and confirm the difference sits where the Reels header text is drawn.
+  const diff = await page.evaluate(
+    async ([a, b]) => {
+      const load = async (b64: string) => {
+        const img = new Image();
+        img.src = `data:image/png;base64,${b64}`;
+        await img.decode();
+        const c = document.createElement("canvas");
+        c.width = 1080;
+        c.height = 1920;
+        const ctx = c.getContext("2d")!;
+        ctx.drawImage(img, 0, 0);
+        return ctx.getImageData(0, 0, 1080, 200).data; // top 200px: Reels header
+      };
+      const [x, y] = await Promise.all([load(a), load(b)]);
+      let n = 0;
+      for (let i = 0; i < x.length; i += 4) if (Math.abs(x[i] - y[i]) + Math.abs(x[i + 1] - y[i + 1]) + Math.abs(x[i + 2] - y[i + 2]) > 60) n++;
+      return n;
+    },
+    [withChrome.buf.toString("base64"), noChrome.buf.toString("base64")],
+  );
+  expect(diff).toBeGreaterThan(2000);
+});

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { PLATFORM_ORDER, PROFILES } from "../profiles";
-import { DESIGN_H, bufferHeight, captionRectFromMeasure, computeStageSize, effectiveSafeRect, regionOutline, resolveZones, safeFraction, safeRegion } from "./geometry";
+import { buildScene } from "./scene";
+import { DESIGN_H, bufferHeight, intersectRects, captionRectFromMeasure, computeStageSize, effectiveSafeRect, regionOutline, resolveZones, safeFraction, safeRegion } from "./geometry";
 
 describe("stage size", () => {
   it("is exactly 9:16 and independent of platform (fit)", () => {
@@ -113,5 +114,34 @@ describe("safe region (stricter of margins and UI zones)", () => {
   it("outlines a notched rectangle with six segments", () => {
     const r = safeRegion({ x: 0, y: 0, w: 1, h: 1 }, [{ id: "z", kind: "right_rail", rect: { x: 0.8, y: 0.5, w: 0.2, h: 0.5 } }]);
     expect(regionOutline(r)).toHaveLength(6);
+  });
+});
+
+describe("all view", () => {
+  const frac = (v: Parameters<typeof buildScene>[0]) => {
+    const s = buildScene(v, {}, false);
+    return safeFraction(safeRegion(s.margins, s.zones));
+  };
+  it("intersects rects and returns zero size when they miss", () => {
+    const r = intersectRects([{ x: 0, y: 0, w: 0.6, h: 0.6 }, { x: 0.4, y: 0.2, w: 0.6, h: 0.6 }]);
+    [r.x, r.y, r.w, r.h].forEach((v, i) => expect(v).toBeCloseTo([0.4, 0.2, 0.2, 0.4][i], 9));
+    expect(intersectRects([{ x: 0, y: 0, w: 0.2, h: 0.2 }, { x: 0.5, y: 0.5, w: 0.2, h: 0.2 }]).w).toBe(0);
+  });
+  it("is never more than any single platform", () => {
+    const all = frac("all");
+    expect(all).toBeGreaterThan(0);
+    for (const id of ["reels", "tiktok", "shorts"] as const) expect(all).toBeLessThanOrEqual(frac(id) + 1e-9);
+  });
+  it("marks a point safe only when every platform does", () => {
+    const scenes = (["reels", "tiktok", "shorts"] as const).map((id) => buildScene(id, {}, false));
+    const all = buildScene("all", {}, false);
+    const isSafe = (s: ReturnType<typeof buildScene>, x: number, y: number) => {
+      const { xs, ys, safe } = safeRegion(s.margins, s.zones);
+      const c = xs.findIndex((v, i) => x >= v && x < xs[i + 1]);
+      const r = ys.findIndex((v, i) => y >= v && y < ys[i + 1]);
+      return c >= 0 && r >= 0 && safe[r][c];
+    };
+    for (let x = 0.01; x < 1; x += 0.02)
+      for (let y = 0.01; y < 1; y += 0.02) expect(isSafe(all, x, y)).toBe(scenes.every((s) => isSafe(s, x, y)));
   });
 });

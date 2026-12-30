@@ -1,15 +1,10 @@
 import { useEffect, useMemo, useRef } from "react";
-import type { ExclusionKind, ExclusionZone, PlatformId, RectNorm } from "../types/platform";
+import type { ExclusionKind } from "../types/platform";
 import { regionOutline, safeRegion, type SafeRegion, type Segment } from "../lib/geometry";
+import type { GuideScene } from "../lib/scene";
 import { FADE_MS } from "./ChromeLayers";
 
-export interface GuideScene {
-  platform: PlatformId;
-  zones: ExclusionZone[];
-  /** Platform margins (already pulled up by an expanded caption). */
-  margins: RectNorm;
-  color: string;
-}
+export type { GuideScene };
 
 export interface GuideLayers {
   guides: boolean;
@@ -50,13 +45,18 @@ function haloStroke(ctx: CanvasRenderingContext2D, path: Path2D, color: string, 
   ctx.setLineDash([]);
 }
 
-interface Prepared {
+export interface Prepared {
   scene: GuideScene;
   region: SafeRegion;
   outline: Segment[];
 }
 
-function drawDim(ctx: CanvasRenderingContext2D, W: number, H: number, dpr: number, p: Prepared) {
+export function prepareScene(scene: GuideScene): Prepared {
+  const region = safeRegion(scene.margins, scene.zones);
+  return { scene, region, outline: regionOutline(region) };
+}
+
+export function drawDim(ctx: CanvasRenderingContext2D, W: number, H: number, dpr: number, p: Prepared) {
   const { xs, ys, safe } = p.region;
   const unsafe = new Path2D();
   safe.forEach((row, r) =>
@@ -80,7 +80,7 @@ function drawDim(ctx: CanvasRenderingContext2D, W: number, H: number, dpr: numbe
   ctx.restore();
 }
 
-function drawGuides(ctx: CanvasRenderingContext2D, W: number, H: number, dpr: number, p: Prepared, layers: GuideLayers) {
+export function drawGuides(ctx: CanvasRenderingContext2D, W: number, H: number, dpr: number, p: Prepared, layers: GuideLayers) {
   const px = (v: number) => Math.round(v) + 0.5;
   const color = p.scene.color;
 
@@ -109,7 +109,7 @@ function drawGuides(ctx: CanvasRenderingContext2D, W: number, H: number, dpr: nu
     ctx.setLineDash([]);
   }
 
-  if (layers.guides) {
+  if (layers.guides && !p.scene.combined) {
     // UI zones: thin solid outline, plain-language label.
     const zonePath = new Path2D();
     for (const z of p.scene.zones) zonePath.rect(px(z.rect.x * W), px(z.rect.y * H), Math.round(z.rect.w * W) - 1, Math.round(z.rect.h * H) - 1);
@@ -137,7 +137,9 @@ function drawGuides(ctx: CanvasRenderingContext2D, W: number, H: number, dpr: nu
         ctx.fillText(label, lx + 4 * dpr, ly + th / 2 + 0.5 * dpr);
       }
     }
+  }
 
+  if (layers.guides) {
     // Safe area: dashed outline of (margins minus UI zones).
     const safePath = new Path2D();
     for (const s of p.outline) {
@@ -168,10 +170,7 @@ export function GuideCanvas({
   const ref = useRef<HTMLCanvasElement>(null);
   const shown = useRef<Prepared | null>(null);
   const fade = useRef<{ from: Prepared; start: number; raf: number } | null>(null);
-  const prepared = useMemo<Prepared>(() => {
-    const region = safeRegion(scene.margins, scene.zones);
-    return { scene, region, outline: regionOutline(region) };
-  }, [scene]);
+  const prepared = useMemo(() => prepareScene(scene), [scene]);
 
   useEffect(() => {
     const canvas = ref.current;
@@ -185,7 +184,7 @@ export function GuideCanvas({
 
     const prev = shown.current;
     shown.current = prepared;
-    if (prev && prev.scene.platform !== prepared.scene.platform) {
+    if (prev && prev.scene.view !== prepared.scene.view) {
       if (fade.current) cancelAnimationFrame(fade.current.raf);
       fade.current = { from: prev, start: performance.now(), raf: 0 };
     }

@@ -93,6 +93,7 @@ export function ChromeLayers({
           <div
             key={l.key}
             className="absolute inset-0"
+            data-chrome-layer={l.id}
             style={{ opacity: l.visible ? 1 : 0, transition: `opacity ${FADE_MS}ms ease-out` }}
           >
             <Chrome profile={PROFILES[l.id]} meta={meta} playing={playing} onCaptionMeasure={measureFns[l.id]} />
